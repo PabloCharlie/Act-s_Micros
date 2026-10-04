@@ -82,7 +82,7 @@ char data[16];
 void Init_Ports(){
     ADCON1 = 0x0F;  // Apagar lecturas analógicas (Todos los pines a DIGITAL)
     
-    // Limpiar salidas para asegurar arranque en OFF (0V)
+    // "Limpiar" salidas para asegurar arranque en OFF (0V)
     LATA = 0;
     LATB = 0;
     LATC = 0;

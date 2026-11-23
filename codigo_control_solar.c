@@ -1,0 +1,215 @@
+/*
+ * File:   Act3_Control_Solar_Velocidad_Motor.c
+ * Author: Pablo Olivares Guerrero
+ * Matricula: A07154400
+ * Profesor Alejandro Aragon
+ * Created on 9 de noviembre de 2026, 08:56 PM
+ */
+
+// PIC18F4550 Configuration Bit Settings
+
+// 'C' source line config statements
+
+// CONFIG1L
+#pragma config PLLDIV = 1       // PLL Prescaler Selection bits (No prescale (4 MHz oscillator input drives PLL directly))
+#pragma config CPUDIV = OSC1_PLL2// System Clock Postscaler Selection bits ([Primary Oscillator Src: /1][96 MHz PLL Src: /2])
+#pragma config USBDIV = 1       // USB Clock Selection bit (used in Full-Speed USB mode only; UCFG:FSEN = 1) (USB clock source comes directly from the primary oscillator block with no postscale)
+
+// CONFIG1H
+#pragma config FOSC = HS        // Oscillator Selection bits
+#pragma config FCMEN = OFF      // Fail-Safe Clock Monitor Enable bit (Fail-Safe Clock Monitor disabled)
+#pragma config IESO = OFF       // Internal/External Oscillator Switchover bit (Oscillator Switchover mode disabled)
+
+// CONFIG2L
+#pragma config PWRT = OFF       // Power-up Timer Enable bit (PWRT disabled)
+#pragma config BOR = OFF        // Brown-out Reset Enable bits (Brown-out Reset disabled in hardware and software)
+#pragma config BORV = 3         // Brown-out Reset Voltage bits (Minimum setting 2.05V)
+#pragma config VREGEN = OFF     // USB Voltage Regulator Enable bit (USB voltage regulator disabled)
+
+// CONFIG2H
+#pragma config WDT = OFF        // Watchdog Timer Enable bit (WDT disabled (control is placed on the SWDTEN bit))
+#pragma config WDTPS = 32768    // Watchdog Timer Postscale Select bits (1:32768)
+
+// CONFIG3H
+#pragma config CCP2MX = ON      // CCP2 MUX bit (CCP2 input/output is multiplexed with RC1)
+#pragma config PBADEN = ON      // PORTB A/D Enable bit (PORTB<4:0> pins are configured as analog input channels on Reset)
+#pragma config LPT1OSC = OFF    // Low-Power Timer 1 Oscillator Enable bit (Timer1 configured for higher power operation)
+#pragma config MCLRE = ON       // MCLR Pin Enable bit (MCLR pin enabled; RE3 input pin disabled)
+
+// CONFIG4L
+#pragma config STVREN = ON      // Stack Full/Underflow Reset Enable bit (Stack full/underflow will cause Reset)
+#pragma config LVP = OFF         // Single-Supply ICSP Enable bit
+#pragma config ICPRT = OFF      // Dedicated In-Circuit Debug/Programming Port (ICPORT) Enable bit (ICPORT disabled)
+#pragma config XINST = OFF      // Extended Instruction Set Enable bit (Instruction set extension and Indexed Addressing mode disabled (Legacy mode))
+
+// CONFIG5L
+#pragma config CP0 = OFF        // Code Protection bit (Block 0 (000800-001FFFh) is not code-protected)
+#pragma config CP1 = OFF        // Code Protection bit (Block 1 (002000-003FFFh) is not code-protected)
+#pragma config CP2 = OFF        // Code Protection bit (Block 2 (004000-005FFFh) is not code-protected)
+#pragma config CP3 = OFF        // Code Protection bit (Block 3 (006000-007FFFh) is not code-protected)
+
+// CONFIG5H
+#pragma config CPB = OFF        // Boot Block Code Protection bit (Boot block (000000-0007FFh) is not code-protected)
+#pragma config CPD = OFF        // Data EEPROM Code Protection bit (Data EEPROM is not code-protected)
+
+// CONFIG6L
+#pragma config WRT0 = OFF       // Write Protection bit (Block 0 (000800-001FFFh) is not write-protected)
+#pragma config WRT1 = OFF       // Write Protection bit (Block 1 (002000-003FFFh) is not write-protected)
+#pragma config WRT2 = OFF       // Write Protection bit (Block 2 (004000-005FFFh) is not write-protected)
+#pragma config WRT3 = OFF       // Write Protection bit (Block 3 (006000-007FFFh) is not write-protected)
+
+// CONFIG6H
+#pragma config WRTC = OFF       // Configuration Register Write Protection bit (Configuration registers (300000-3000FFh) are not write-protected)
+#pragma config WRTB = OFF       // Boot Block Write Protection bit (Boot block (000000-0007FFh) is not write-protected)
+#pragma config WRTD = OFF       // Data EEPROM Write Protection bit (Data EEPROM is not write-protected)
+
+// CONFIG7L
+#pragma config EBTR0 = OFF      // Table Read Protection bit (Block 0 (000800-001FFFh) is not protected from table reads executed in other blocks)
+#pragma config EBTR1 = OFF      // Table Read Protection bit (Block 1 (002000-003FFFh) is not protected from table reads executed in other blocks)
+#pragma config EBTR2 = OFF      // Table Read Protection bit (Block 2 (004000-005FFFh) is not protected from table reads executed in other blocks)
+#pragma config EBTR3 = OFF      // Table Read Protection bit (Block 3 (006000-007FFFh) is not protected from table reads executed in other blocks)
+
+// CONFIG7H
+#pragma config EBTRB = OFF      // Boot Block Table Read Protection bit (Boot block (000000-0007FFh) is not protected from table reads executed in other blocks)
+
+// #pragma config statements should precede project file includes.
+// Use project enums instead of #define for ON and OFF.
+#define _XTAL_FREQ 20000000 // 4-MHz crystal frequency
+
+#include <xc.h>
+#include <stdio.h>
+
+#include "Library_control_solar.h"
+char data[16];
+
+// Constant definitions
+#define PWM_Frequency 8300 // PWM signal frequency
+#define TMR2_Prescale 4 // Timer2 Prescaler selected for 4
+#define Delay_PWM 100
+#define LED_BAJO RB3
+#define LED_MEDIO RB4
+#define LED_ALTO RB5
+
+unsigned int PDC10bit; // Global variable for duty cycle
+
+void Init_Ports_M(){
+    TRISC2 = 0; // CCP1 pin for PWM as an output
+    
+    TRISB3 = 0;
+    TRISB4 = 0;
+    TRISB5 = 0;
+    
+    LED_BAJO = 0;
+    LED_MEDIO = 0;
+    LED_ALTO = 0;
+}
+
+// Initialise ADC Module
+void Init_ADC_Module(){
+    ADFM = 1;       // A/D result right justified
+    
+    VCFG1 = 0;      // VREF+ is set to VSS (5V)
+    VCFG0 = 0;      // VREF- is set to VSS (0V)
+    
+    PCFG3 = 1;      // AN0 is set as the only analogue input
+    PCFG2 = 1;
+    PCFG1 = 1;
+    PCFG0 = 0;
+    
+    CHS3 = 0;
+    CHS2 = 0;
+    CHS1 = 0;
+    CHS0 = 0;
+    
+    ADCS2 = 0;       // For 4MHz
+    ADCS1 = 1;
+    ADCS0 = 0;
+    
+    ADON = 1;       // Turn the A/D converter on
+}
+
+void Init_PWM(){
+    CCP1M3 = 1; // Select PWM mode
+    CCP1M2 = 1;
+    CCP1M1 = 1;
+    CCP1M0 = 1;
+    T2CKPS1 = 0; // Prescaler 1:4 for Timer 2
+    T2CKPS0 = 1;
+    TMR2ON = 1; // Turn timer 2 on
+}
+
+// Calculate duty cycle
+void PWM_Duty(float duty){
+    if(duty > 100.0) duty = 100.0;
+    if(duty < 0.0)   duty = 0.0;
+    PDC10bit = (unsigned int)(((100 - duty)/100.0) * 4.0 * (PR2 + 1));
+    DC1B1 = (PDC10bit >> 1) & 1;
+    DC1B0 = PDC10bit & 1;
+    CCPR1L = PDC10bit >> 2; // Store the remaining 8 bit
+}
+
+void PWM_Period(){
+    float PWMPeriod = 0.0;
+    float Tosc = 0.0;
+    PWMPeriod = 1.0/PWM_Frequency;
+    Tosc = 1.0/_XTAL_FREQ;
+    PR2 = (PWMPeriod/(4*Tosc*TMR2_Prescale))-1;
+}
+
+// Actualiza los LEDs de nivel en función de la luz y velocidad
+    void Update_LED_Indicators(float Luz){
+    if (Luz < 33.0) {
+        LED_BAJO  = 1; // Encendido (Baja velocidad)
+        LED_MEDIO = 0;
+        LED_ALTO  = 0;
+    } 
+    else if (Luz >= 34.0 && Luz < 65.0) {
+        LED_BAJO  = 0;
+        LED_MEDIO = 1; // Encendidos (Mediana velocidad)
+        LED_ALTO  = 0;
+    } 
+    else {
+        LED_BAJO  = 0;
+        LED_MEDIO = 0;
+        LED_ALTO  = 1; // Todos encendidos (Alta velocidad)
+    }
+}
+
+// Perform Analogue input reading
+void Read_Analogue_Input_L(){
+    float ADC_read_L;
+    Lcd_CmdWrite(FirstLine);
+    Message_LCD("Luz: ");
+    GO_DONE = 1;        //Start conversion
+    while(GO_DONE){     //Wait for conversion to be ready
+    }
+    ADC_read_L = ((ADRESH*256.0+ADRESL)*(5/1023.0));
+    float Luz = ((ADC_read_L*100)/5);
+    PWM_Duty(Luz);
+    Update_LED_Indicators(Luz);
+    sprintf(data,"%.2f",Luz);
+    Lcd_CmdWrite(SecondLine);
+    Message_LCD(data);
+    Message_LCD("%");
+// return ADC_read;
+}    
+
+void main(){
+    Init_ADC_Module();
+    Init_Ports_M();
+    Init_Ports_LCD();
+    Init_Variables();
+    Init_LCD();
+    
+    Welcome_Msg();
+    Lcd_CmdWrite(ClrScreen);
+    
+    PWM_Period();
+    PWM_Duty(0);
+    Init_PWM();
+    
+    while(1){
+        Read_Analogue_Input_L();
+        __delay_ms(Delay_PWM);
+    }
+}
